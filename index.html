@@ -1100,7 +1100,7 @@
           <span class="kicker-tag">Homecoming & Alumni Gathering</span>
         </div>
         <h1>Reuni Akbar Alumni Pondok Pesantren Modern Al-Islam Tahun 2027</h1>
-        <p class="hero-quote">"Merajut Silaturahmi, Menguatkan Ukhuwah, Membangun Kolaborasi untuk Al-Islam yang Lebih Berdaya."</p>
+        <p class="hero-quote">"Merajut Ukhuwah, Mengenang Perjuangan, Melanjutkan Pengabdian, Membentuk Peradaban."</p>
 
         <div class="meta-pills">
           <span class="meta-pill">📅 Ahad, 31 Januari 2027</span>
@@ -1642,9 +1642,30 @@
     (function() {
       if (typeof google !== 'undefined' && google.script && google.script.run) return;
 
+      const API_BASE = String(API_URL || '').trim();
+
+      // Mengembalikan teks masalah (kosong = link sudah benar)
+      function cekApiUrl(u) {
+        if (!u || /GANTI_DENGAN/i.test(u)) {
+          return 'Formulir belum terhubung ke server. Admin: isi API_URL di file index.html dengan link Web App Apps Script (berakhiran /exec).';
+        }
+        if (/\/dev(\?|$)/.test(u)) {
+          return 'API_URL memakai link /dev. Gunakan link Web App hasil Deploy yang berakhiran /exec.';
+        }
+        if (!/^https:\/\/script\.google\.com\/.+\/exec(\?.*)?$/.test(u)) {
+          return 'API_URL tidak valid. Tempel link Web App Apps Script lengkap (https://script.google.com/.../exec).';
+        }
+        return '';
+      }
+
+      const masalahUrl = cekApiUrl(API_BASE);
+      if (masalahUrl) console.error('[Konfigurasi] ' + masalahUrl);
+
       function call(method, url, body) {
-        if (!/^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec/.test(url)) {
-          return Promise.reject(new Error('API_URL belum diisi dengan link /exec Apps Script.'));
+        if (masalahUrl) {
+          const err = new Error(masalahUrl);
+          err.isConfig = true;
+          return Promise.reject(err);
         }
         // Tanpa header Content-Type agar browser tidak mengirim preflight (tidak didukung Apps Script).
         const opt = { method: method };
@@ -1660,8 +1681,8 @@
         return {
           withSuccessHandler: function(fn) { return runner(fn, onFail); },
           withFailureHandler: function(fn) { return runner(onOk, fn); },
-          getSummaryStats: function() { done(call('GET', API_URL + '?action=stats')); },
-          submitRegistration: function(payload) { done(call('POST', API_URL, payload)); }
+          getSummaryStats: function() { done(call('GET', API_BASE + '?action=stats')); },
+          submitRegistration: function(payload) { done(call('POST', API_BASE, payload)); }
         };
       }
 
@@ -2020,8 +2041,11 @@
         const pic = getPic(gen);
         const picNama = String(res.picNama || (pic && kel ? pic[kel.toLowerCase()] : '') || '');
 
-        document.getElementById('modalSub').textContent =
-          'Terima kasih, ' + (res.namaLengkap || '') + '. Data pendaftaran & kesiapan kesehatan Anda sudah tersimpan.';
+        let subTeks = 'Terima kasih, ' + (res.namaLengkap || '') + '. Data pendaftaran & kesiapan kesehatan Anda sudah tersimpan.';
+        if (res.statusSebelumnya && res.kehadiran) {
+          subTeks += ' Status kehadiran Anda diperbarui dari "' + res.statusSebelumnya + '" menjadi "' + res.kehadiran + '"; data sebelumnya telah digantikan.';
+        }
+        document.getElementById('modalSub').textContent = subTeks;
         document.getElementById('modalId').textContent = 'ID Registrasi: ' + (res.idRegistrasi || '-');
 
         const adaBiaya = totalReg > 0;
@@ -2141,6 +2165,7 @@
                 '<div class="ticket-row"><span>Nama Lengkap</span><strong>' + escapeHtml(res.namaLengkap) + '</strong></div>' +
                 '<div class="ticket-row"><span>Generasi</span><strong>' + escapeHtml(res.generasi) + '</strong></div>' +
                 '<div class="ticket-row"><span>Banin / Banat</span><strong>' + escapeHtml(res.kelompok) + '</strong></div>' +
+                '<div class="ticket-row"><span>Status Kehadiran</span><strong>' + escapeHtml(res.kehadiran || '-') + '</strong></div>' +
                 '<div class="ticket-row money"><span>Biaya Reuni Alumni</span><strong>' + formatRupiah(res.biayaAlumni) + '</strong></div>' +
                 '<div class="ticket-row money"><span>Tambahan Keluarga (' + Number(res.jumlahKeluarga) + ' orang)</span><strong>' + formatRupiah(res.estimasiBiayaKeluarga) + '</strong></div>' +
                 '<div class="ticket-row strong money"><span>Total Registrasi (ke Bendahara)</span><strong>' + formatRupiah(totalRegistrasi) + '</strong></div>' +
@@ -2153,12 +2178,15 @@
             } else {
               globalAlert.textContent = (res && res.message) ? res.message : 'Gagal menyimpan data.';
               globalAlert.style.display = 'block';
+              globalAlert.scrollIntoView({ behavior: 'smooth', block: 'center' });
             }
           })
           .withFailureHandler(function(err) {
             resetSubmitUi();
-            globalAlert.textContent = 'Terjadi gangguan koneksi: ' + (err && err.message ? err.message : err);
+            globalAlert.textContent = (err && err.isConfig) ? err.message
+              : 'Terjadi gangguan koneksi: ' + (err && err.message ? err.message : err);
             globalAlert.style.display = 'block';
+            globalAlert.scrollIntoView({ behavior: 'smooth', block: 'center' });
           })
           .submitRegistration(payload);
         }
